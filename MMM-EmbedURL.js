@@ -3,25 +3,39 @@
  *
  * By Tom Hirschberger
  * MIT Licensed.
+ * 
+ * Modified for performance and dashboard card styling
  */
 Module.register("MMM-EmbedURL", {
 
 	defaults: {
-		basicElementType: "div", // this module uses a lot of wrappers and basic elements. This option decides about the basic element (div or span)
-		embedElementType: "iframe", // the elements can either be embeded as iframe webview
-		updateInterval: 60, // how often should the module be refreshed
-		animationSpeed: 500, // use this animation speed if the dom objects of the module gets updated
+		basicElementType: "div",
+		embedElementType: "iframe",
+		updateInterval: 60,
+		animationSpeed: 500,
 		positions: "tie",
 		attributes: [
 			"frameborder=0"
 		],
 		imgDecodeCheckInterval: -1,
-		updateDomOnResume: true
+		updateDomOnResume: true,
+		// New options for dashboard card styling
+		useDashboardStyle: true,
+		dashboardTitle: "",
+		dashboardSubtitle: "",
+		dashboardAccent: "green", // "green", "blue", "amber", "purple"
+		dashboardWidth: "430px",
+		dashboardPanel: true,
+		// Performance: only reload iframe if URL actually changes
+		smartReload: true,
+		// Cache busting for dynamic content like immichframe
+		cacheBustInterval: 0, // 0 = disabled, otherwise seconds
 	},
 
 	suspend() {
 		const self = this
 		self.resetTimer(-1, false)
+		self.clearIframeTimers()
 	},
 
 	resume() {
@@ -37,13 +51,9 @@ Module.register("MMM-EmbedURL", {
 		return ["font-awesome.css", "embedURL.css"]
 	},
 
-	/*
-	** creates html objects based on a given string
-	** see: https://stackoverflow.com/questions/494143/creating-a-new-dom-element-from-an-html-string-using-built-in-dom-methods-or-pro/35385518#35385518
-	*/
 	htmlToElement(theString) {
 		const template = document.createElement("template")
-		theString = theString.trim() // Never return a text node of whitespace as the result
+		theString = theString.trim()
 		template.innerHTML = theString
 		return template.content.firstChild
 	},
@@ -80,9 +90,7 @@ Module.register("MMM-EmbedURL", {
 
 	getFontIconElement(subConfig, additionalClasses) {
 		const self = this
-		// Log.log("Trying to get font icon element")
 		if (subConfig != null) {
-			// Log.log("subConfig != null")
 			let fontIconElement = null
 			if (Array.isArray(subConfig)) {
 				fontIconElement = document.createElement(self.config.basicElementType)
@@ -138,10 +146,10 @@ Module.register("MMM-EmbedURL", {
 				let idx = 0
 				for (const curIcon of subConfig) {
 					const curIconElement = document.createElement("img")
-					imgIconElement.setAttribute("src", curIcon)
+					curIconElement.setAttribute("src", curIcon)
 					curIconElement.classList.add("imgIcon")
 					curIconElement.classList.add(`imgIcon${idx}`)
-					if (subConfig.endsWith(".svg")) {
+					if (curIcon.endsWith(".svg")) {
 						curIconElement.classList.add("svgIcon")
 					}
 					additionalClasses.forEach(element => curIconElement.classList.add(element))
@@ -173,16 +181,14 @@ Module.register("MMM-EmbedURL", {
 				self.imgs.push([embedElement, imgDecodeCheckInterval])
 			}
 
+			let src = subConfig
 			if ((typeof appendTimestamp !== "undefined") && appendTimestamp) {
 				const url = new URL(subConfig)
 				url.searchParams.append("timestamp", Math.floor(Date.now() / 1000))
-				embedElement.setAttribute("src", url)
-			} else {
-				embedElement.setAttribute("src", subConfig)
+				src = url.toString()
 			}
 
 			if (attributes != null) {
-				// Log.log(JSON.stringify(attributes))
 				for (const curAttribute of attributes) {
 					if (curAttribute.indexOf("=") > 0) {
 						const attArray = curAttribute.split("=")
@@ -199,6 +205,10 @@ Module.register("MMM-EmbedURL", {
 			}
 			embedElement.classList.add("embeded")
 			additionalClasses.forEach(element => embedElement.classList.add(element))
+
+			// Store original src for smart reload comparison
+			embedElement.dataset.originalSrc = src
+			embedElement.setAttribute("src", src)
 
 			return embedElement
 		} else {
@@ -327,31 +337,164 @@ Module.register("MMM-EmbedURL", {
 		}
 	},
 
+	// Build the dashboard card wrapper
+	buildDashboardCard() {
+		const self = this
+		const card = document.createElement("div")
+		card.className = "embed-dashboard-card emb-panel"
+		
+		// Set CSS custom properties for theming
+		const accentColors = {
+			green: { primary: "#34c98d", soft: "rgba(52, 201, 141, 0.12)", edge: "rgba(52, 201, 141, 0.16)" },
+			blue: { primary: "#3a86ff", soft: "rgba(58, 134, 255, 0.12)", edge: "rgba(58, 134, 255, 0.16)" },
+			amber: { primary: "#f2a33c", soft: "rgba(242, 163, 60, 0.12)", edge: "rgba(242, 163, 60, 0.16)" },
+			purple: { primary: "#a78bfa", soft: "rgba(167, 139, 250, 0.12)", edge: "rgba(167, 139, 250, 0.16)" }
+		}
+		const accent = accentColors[self.config.dashboardAccent] || accentColors.green
+		
+		card.style.setProperty("--emb-panel-top", "rgba(16, 38, 36, 0.94)")
+		card.style.setProperty("--emb-panel-bottom", "rgba(8, 20, 22, 0.96)")
+		card.style.setProperty("--emb-tile", "rgba(255, 255, 255, 0.035)")
+		card.style.setProperty("--emb-line", "rgba(255, 255, 255, 0.08)")
+		card.style.setProperty("--emb-accent", accent.primary)
+		card.style.setProperty("--emb-accent-soft", accent.soft)
+		card.style.setProperty("--emb-edge", accent.edge)
+		card.style.setProperty("--emb-text", "#eef3fa")
+		card.style.setProperty("--emb-muted", "#94a4ba")
+		card.style.setProperty("--emb-radius", "12px")
+		card.style.setProperty("--emb-width", self.config.dashboardWidth)
+		card.style.setProperty("--emb-pad", "10px 12px")
+
+		// Header
+		if (self.config.dashboardTitle || self.config.dashboardSubtitle) {
+			const header = document.createElement("div")
+			header.className = "emb-dashboard-header"
+			
+			if (self.config.dashboardTitle) {
+				const title = document.createElement("div")
+				title.className = "emb-dashboard-title"
+				title.textContent = self.config.dashboardTitle
+				header.appendChild(title)
+			}
+			
+			if (self.config.dashboardSubtitle) {
+				const subtitle = document.createElement("div")
+				subtitle.className = "emb-dashboard-subtitle"
+				subtitle.textContent = self.config.dashboardSubtitle
+				header.appendChild(subtitle)
+			}
+			
+			card.appendChild(header)
+		}
+
+		// Content area for iframe
+		const content = document.createElement("div")
+		content.className = "emb-dashboard-content"
+		card.appendChild(content)
+
+		return { card, content }
+	},
+
 	getDom() {
 		const self = this
-		console.log(self.name+": UPDATE DOM")
+		console.log(self.name + ": UPDATE DOM")
 
+		// Clear image decode timers
 		for (let imgIdx = 0; imgIdx < self.imgsTimeouts.length; imgIdx++) {
 			clearTimeout(self.imgsTimeouts[imgIdx])
 		}
-
 		self.imgsTimeouts = []
 		self.imgs = []
 
-		let wrapper = self.getWrapperElement(self.config, self.config.positions, self.config.attributes, self.config.embedElementType, self.config.imgDecodeCheckInterval * 1000, 0)
+		let wrapper
+		
+		if (self.config.useDashboardStyle && self.config.embed) {
+			// Dashboard card mode - build once, update content
+			if (!self.dashboardCard) {
+				const { card, content } = self.buildDashboardCard()
+				self.dashboardCard = card
+				self.dashboardContent = content
+				wrapper = card
+			} else {
+				wrapper = self.dashboardCard
+			}
 
-		if (wrapper == null) {
-			wrapper = document.createElement(self.config.basicElementType)
-		}
+			// Get or create the embed element
+			const embedConfig = Array.isArray(self.config.embed) ? self.config.embed[0] : self.config.embed
+			const embedUrl = typeof embedConfig === "string" ? embedConfig : (embedConfig.embed || embedConfig)
+			
+			// Smart reload: only update iframe src if URL changed
+			if (self.config.smartReload && self.currentIframe) {
+				const currentSrc = self.currentIframe.getAttribute("src")
+				const newSrc = self.buildEmbedSrc(embedUrl)
+				if (currentSrc !== newSrc) {
+					self.currentIframe.setAttribute("src", newSrc)
+				}
+			} else {
+				// Create new iframe
+				const iframe = document.createElement("iframe")
+				iframe.className = "embeded emb-dashboard-iframe"
+				iframe.setAttribute("frameborder", "0")
+				iframe.setAttribute("allowfullscreen", "")
+				iframe.setAttribute("src", self.buildEmbedSrc(embedUrl))
+				
+				// Clear content and append new iframe
+				self.dashboardContent.innerHTML = ""
+				self.dashboardContent.appendChild(iframe)
+				self.currentIframe = iframe
+			}
 
-		wrapper.classList.add("embed")
-		wrapper.classList.add("rootWrapper")
+			// Set up cache busting if enabled
+			if (self.config.cacheBustInterval > 0 && self.currentIframe) {
+				self.setupCacheBusting(self.currentIframe, embedUrl)
+			}
+		} else {
+			// Original mode
+			wrapper = self.getWrapperElement(self.config, self.config.positions, self.config.attributes, self.config.embedElementType, self.config.imgDecodeCheckInterval * 1000, 0)
+			if (wrapper == null) {
+				wrapper = document.createElement(self.config.basicElementType)
+			}
+			wrapper.classList.add("embed")
+			wrapper.classList.add("rootWrapper")
 
-		for (let imgIdx = 0; imgIdx < self.imgs.length; imgIdx++) {
-			self.checkImgSrc(imgIdx)
+			for (let imgIdx = 0; imgIdx < self.imgs.length; imgIdx++) {
+				self.checkImgSrc(imgIdx)
+			}
 		}
 
 		return wrapper
+	},
+
+	buildEmbedSrc(url) {
+		const self = this
+		let src = url
+		if (self.config.appendTimestamp) {
+			const urlObj = new URL(url)
+			urlObj.searchParams.append("timestamp", Math.floor(Date.now() / 1000))
+			src = urlObj.toString()
+		}
+		return src
+	},
+
+	setupCacheBusting(iframe, baseUrl) {
+		const self = this
+		if (self.cacheBustTimer) {
+			clearInterval(self.cacheBustTimer)
+		}
+		self.cacheBustTimer = setInterval(() => {
+			if (iframe && iframe.contentWindow) {
+				const newSrc = self.buildEmbedSrc(baseUrl)
+				iframe.setAttribute("src", newSrc)
+			}
+		}, self.config.cacheBustInterval * 1000)
+	},
+
+	clearIframeTimers() {
+		const self = this
+		if (self.cacheBustTimer) {
+			clearInterval(self.cacheBustTimer)
+			self.cacheBustTimer = null
+		}
 	},
 
 	async checkImgSrc(imgIdx) {
@@ -374,9 +517,12 @@ Module.register("MMM-EmbedURL", {
 	start() {
 		const self = this
 		self.currentProfile = null
-
 		self.imgs = []
 		self.imgsTimeouts = []
+		self.dashboardCard = null
+		self.dashboardContent = null
+		self.currentIframe = null
+		self.cacheBustTimer = null
 
 		const curClasses = []
 		const classConfig = self.config.classes || null
