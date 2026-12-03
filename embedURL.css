@@ -57,7 +57,7 @@
   box-sizing: border-box;
   width: 100%;
   max-width: var(--emb-width, 430px);
-  margin: 0 auto 14px;
+  margin: 0; /* No margin - match original iframe height */
   color: var(--emb-text, #eef3fa);
   font-family: Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   font-size: 13px;
@@ -71,30 +71,30 @@
   box-sizing: inherit;
 }
 
-/* Panel */
+/* Panel - minimal padding to match original iframe height */
 .MMM-EmbedURL .embed-dashboard-card.emb-panel {
-  padding: var(--emb-pad, 6px 8px);
-  border-radius: var(--emb-radius, 10px);
+  padding: var(--emb-pad, 2px 4px);
+  border-radius: var(--emb-radius, 8px);
   background: linear-gradient(180deg, var(--emb-panel-top), var(--emb-panel-bottom));
   border: 1px solid var(--emb-line);
   box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.25),
+    0 2px 8px rgba(0, 0, 0, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.02);
   overflow: hidden;
 }
 
-/* Header - compact */
+/* Header - minimal, only shows if title/subtitle configured */
 .emb-dashboard-header {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding-bottom: 4px;
-  margin-bottom: 4px;
+  gap: 0;
+  padding-bottom: 2px;
+  margin-bottom: 2px;
   border-bottom: 1px solid var(--emb-line);
 }
 
 .emb-dashboard-title {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -105,7 +105,7 @@
 }
 
 .emb-dashboard-subtitle {
-  font-size: 9.5px;
+  font-size: 8.5px;
   color: var(--emb-muted);
   font-weight: 400;
   white-space: nowrap;
@@ -116,31 +116,31 @@
 /* Content area - full width for iframe */
 .emb-dashboard-content {
   width: 100%;
-  min-height: 180px; /* Reduced default height for photo frame */
+  min-height: 160px; /* Match original iframe height */
 }
 
-/* Iframe inside dashboard card */
+/* Iframe inside dashboard card - height controlled by config or CSS */
 .emb-dashboard-iframe {
   display: block;
   width: 100%;
   height: 100%;
-  min-height: 240px; /* Reduced from 300px */
+  min-height: 200px; /* Reduced to match original */
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--emb-tile);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.15);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 /* Responsive */
 @media (max-width: 480px) {
   .MMM-EmbedURL .embed-dashboard-card {
     --emb-width: 100%;
-    --emb-pad: 5px 7px;
-    --emb-radius: 8px;
+    --emb-pad: 2px 3px;
+    --emb-radius: 6px;
   }
   
   .emb-dashboard-iframe {
-    min-height: 200px;
+    min-height: 180px;
   }
 }
 
